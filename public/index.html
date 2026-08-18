@@ -21,9 +21,84 @@
 <div id="win" class="win"><div class="winbox"><div class="winemoji">🏆</div><div id="wintitle" class="wintitle">WIN!</div><div id="wintext" class="wintext"></div></div></div>
 <script>
 const $=id=>document.getElementById(id);let ws,state,you,hand=[],lastLog="",lastPot=0,lastCommunity=0;
-function connect(){if(ws?.readyState===1)return;ws=new WebSocket((location.protocol==="https:"?"wss":"ws")+"://"+location.host);ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==="error"){$("msg").textContent=m.message;return}if(m.type==="joined"){you=m.you;$("setup").classList.add("hidden");$("lobby").classList.remove("hidden");$("code").textContent=m.code}if(m.type==="state"){state=m.state;if(m.hand)hand=m.hand;render()}}}
-function send(x){if(!ws||ws.readyState!==1){connect();setTimeout(()=>send(x),200);return}ws.send(JSON.stringify(x))}
-function create(){connect();setTimeout(()=>send({type:"create",name:$("name").value||"名無し"}),150)}function join(){connect();setTimeout(()=>send({type:"join",name:$("name").value||"名無し",code:$("codeInput").value.trim().toUpperCase()}),150)}function start(){send({type:"start"})}function act(a){send({type:"action",action:a})}function nextHand(){send({type:"next"})}
+let pendingMessages=[];
+
+function connect(){
+  if(ws && (ws.readyState===WebSocket.CONNECTING || ws.readyState===WebSocket.OPEN)) return;
+
+  const proto=location.protocol==="https:"?"wss":"ws";
+  ws=new WebSocket(proto+"://"+location.host);
+
+  ws.onopen=()=>{
+    $("msg").textContent="";
+    const queued=pendingMessages.splice(0);
+    queued.forEach(x=>ws.send(JSON.stringify(x)));
+  };
+
+  ws.onmessage=e=>{
+    const m=JSON.parse(e.data);
+
+    if(m.type==="error"){
+      $("msg").textContent=m.message;
+      return;
+    }
+
+    if(m.type==="joined"){
+      you=m.you;
+      $("setup").classList.add("hidden");
+      $("lobby").classList.remove("hidden");
+      $("code").textContent=m.code;
+    }
+
+    if(m.type==="state"){
+      state=m.state;
+      if(m.hand) hand=m.hand;
+      render();
+    }
+  };
+
+  ws.onerror=()=>{
+    $("msg").textContent="通信エラーが発生しました。少し待ってもう一度試してください。";
+  };
+
+  ws.onclose=()=>{
+    ws=null;
+  };
+}
+
+function send(x){
+  if(ws && ws.readyState===WebSocket.OPEN){
+    ws.send(JSON.stringify(x));
+    return;
+  }
+
+  pendingMessages.push(x);
+  connect();
+}
+
+function create(){
+  send({type:"create",name:$("name").value||"名無し"});
+}
+
+function join(){
+  send({
+    type:"join",
+    name:$("name").value||"名無し",
+    code:$("codeInput").value.trim().toUpperCase()
+  });
+}
+
+function start(){
+  send({type:"start"});
+}
+
+function act(a){
+  send({type:"action",action:a});
+}
+
+function nextHand(){
+  send({type:"next"});
+}
 function card(c){return `<div class="card ${c.s==="♥"||c.s==="♦"?"red":""}">${c.r}${c.s}</div>`}
 const pos=["seat0","seat1","seat2","seat3","seat4","seat5","seat6","seat7"];
 function render(){if(!state)return;$("players").innerHTML=state.players.map(p=>`<div class="panel" style="padding:9px;margin:6px 0">👤 <b>${p.name}</b> — 🪙 ${p.chips}</div>`).join("");$("start").disabled=state.players[0]?.id!==you;if(!state.started){$("next").classList.remove("hidden"); if(state.log[0]?.includes("🏆"))winner(state.log[0]); $("lobby").classList.remove("hidden"); $("game").classList.add("hidden");return} $("next").classList.add("hidden");$("lobby").classList.add("hidden");$("game").classList.remove("hidden");
